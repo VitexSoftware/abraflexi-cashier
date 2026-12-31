@@ -28,12 +28,18 @@ You can set the following environment variables to control behavior:
 - `ABRAFLEXI_CASH_TEXT` – default `Osobní spotřeba`
 - `ABRAFLEXI_CASH_SETTLE_INVOICES` – see below, default `false`
 - `ABRAFLEXI_CASH_DRY_RUN` – report only, default `false`
+- `ABRAFLEXI_CASH_SKIP_INVOICES`, `ABRAFLEXI_CASH_SKIP_RECEIPTS` – comma separated codes to leave alone
+- `ABRAFLEXI_CASH_DEPOSIT_PATTERN`, `ABRAFLEXI_CASH_DEPOSIT_TEXT`, `ABRAFLEXI_CASH_DEPOSIT_ACCOUNTING` – cash deposits to the bank, see below
 
 ## One expense for every income
 
 With `ABRAFLEXI_CASH_MODE=per_income` every non-cancelled cash income in the scope gets an expense with the same date and amount. The external ID `ext:cashier:vydej-<income id>` prevents duplicates.
 
 `ABRAFLEXI_CASH_SETTLE_INVOICES=true` also creates a cash receipt, dated on the invoice issue date, for every unpaid CZK invoice with the cash payment form. Use it only when you know those invoices were really paid in cash.
+
+Cash carried to the bank is not personal consumption. Set `ABRAFLEXI_CASH_DEPOSIT_PATTERN` (for example `VKLAD HOTOVOSTI`) and every incoming CZK bank movement in the scope with that text in its description gets its own cash expense (`PP2-VÝDEJ` by default, external ID `ext:cashier:vklad-<bank id>`). The deposited amount is taken from the latest incomes received before it, whose own expenses are reduced accordingly. Keep the same pattern on every following run.
+
+Excluded receipts (`ABRAFLEXI_CASH_SKIP_RECEIPTS`) stay in the cash box. Excluded invoices (`ABRAFLEXI_CASH_SKIP_INVOICES`) get no new receipt. An unknown code stops the run.
 
 Do not switch between `weekly` and `per_income` for an already processed period: `weekly` does not recognise expenses created per income.
 

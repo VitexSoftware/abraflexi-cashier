@@ -20,12 +20,14 @@ namespace AbraFlexi\Cash;
  *
  * Works on plain arrays only, so nothing here touches AbraFlexi.
  *
- * Movement: id, date (Y-m-d), income (bool), amount, box, storno (bool), extIds (string[])
+ * Movement: id, code, date (Y-m-d), income (bool), amount, box, storno (bool), extIds (string[])
+ * Deposit:  id, date (Y-m-d), amount - cash carried from the box to the bank
  * Invoice:  id, code, date (Y-m-d), amount, remaining, currency, storno (bool)
  */
 class WithdrawalPlanner
 {
     public const EXPENSE_PREFIX = 'ext:cashier:vydej-';
+    public const DEPOSIT_PREFIX = 'ext:cashier:vklad-';
     public const CURRENCY = 'code:CZK';
 
     private string $box;
@@ -37,11 +39,14 @@ class WithdrawalPlanner
 
     /**
      * @param array<int, array<string, mixed>> $movements all movements, the whole history
-     * @param array<int, array<string, mixed>> $invoices  cash invoices to be settled, empty to disable
+     * @param array<int, array<string, mixed>> $invoices     cash invoices to be settled, empty to disable
+     * @param array<int, array<string, mixed>> $deposits     cash deposits found on the bank account
+     * @param string[]                         $skipInvoices invoice codes not to be settled
+     * @param string[]                         $skipReceipts receipt codes to be left without any expense
      *
      * @return array<string, mixed>
      */
-    public function plan(array $movements, array $invoices, string $since, string $until): array
+    public function plan(array $movements, array $invoices, string $since, string $until, array $deposits = [], array $skipInvoices = [], array $skipReceipts = []): array
     {
         $movements = array_values(array_filter($movements, fn (array $m): bool => $m['box'] === $this->box));
 
@@ -50,19 +55,27 @@ class WithdrawalPlanner
 
         foreach ($movements as $movement) {
             foreach ($movement['extIds'] as $extId) {
-                $used[$extId] = true;
+                $used[$extId] = ['amount' => $movement['storno'] ? null : $this->cents($movement['amount'])];
             }
         }
 
         $receipts = [];
         $skipped = [];
 
+        // A mistyped code must not silently do nothing
+        $unknown = array_merge(
+            $invoices ? array_diff($skipInvoices, array_column($invoices, 'code')) : [],
+            array_diff($skipReceipts, array_column($movements, 'code')),
+        );
+
         foreach ($invoices as $invoice) {
             if ($invoice['storno'] || $invoice['date'] < $since || $invoice['date'] > $until) {
                 continue;
             }
 
-            if ($invoice['currency'] !== self::CURRENCY) {
+            if (\in_array($invoice['code'], $skipInvoices, true)) {
+                $skipped[] = $invoice + ['reason' => 'excluded by configuration'];
+            } elseif ($invoice['currency'] !== self::CURRENCY) {
                 $skipped[] = $invoice + ['reason' => 'foreign currency'];
             } elseif ($this->cents($invoice['remaining']) <= 0) {
                 $skipped[] = $invoice + ['reason' => 'nothing left to pay'];
@@ -76,32 +89,60 @@ class WithdrawalPlanner
             }
         }
 
-        $expenses = [];
+        // Incomes still to be paired: what is not yet covered by their own expense
+        $incomes = [];
+        $skippedReceipts = [];
 
         foreach ($movements as $movement) {
             if (
                 !$movement['income'] || $movement['storno'] || $this->cents($movement['amount']) <= 0
                 || $movement['date'] < $since || $movement['date'] > $until
-                || isset($used[self::EXPENSE_PREFIX.$movement['id']])
             ) {
                 continue;
             }
 
-            $expenses[] = [
+            if (\in_array($movement['code'] ?? '', $skipReceipts, true)) {
+                $skippedReceipts[] = ['receiptId' => $movement['id'], 'code' => $movement['code'], 'date' => $movement['date'], 'amount' => (float) $movement['amount']];
+
+                continue;
+            }
+
+            $expense = $used[self::EXPENSE_PREFIX.$movement['id']] ?? null;
+            $incomes[] = [
                 'receiptId' => $movement['id'],
                 'invoice' => null,
                 'date' => $movement['date'],
-                'amount' => (float) $movement['amount'],
+                'free' => $expense === null ? $this->cents($movement['amount']) : ($expense['amount'] === null ? 0 : max(0, $this->cents($movement['amount']) - $expense['amount'])),
+                'order' => $movement['id'],
+                'paired' => $expense !== null,
             ];
         }
 
-        foreach ($receipts as $receipt) {
-            $expenses[] = [
+        foreach ($receipts as $index => $receipt) {
+            $incomes[] = [
                 'receiptId' => null,
                 'invoice' => $receipt['invoice'],
                 'date' => $receipt['date'],
-                'amount' => $receipt['amount'],
+                'free' => $this->cents($receipt['amount']),
+                // New receipts will get higher IDs than the existing ones, in this order
+                'order' => \PHP_INT_MAX - \count($receipts) + $index,
+                'paired' => false,
             ];
+        }
+
+        [$bankDeposits, $depositProblems] = $this->allocateDeposits($incomes, $deposits, $used, $since, $until);
+
+        $expenses = [];
+
+        foreach ($incomes as $income) {
+            if (!$income['paired'] && $income['free'] > 0) {
+                $expenses[] = [
+                    'receiptId' => $income['receiptId'],
+                    'invoice' => $income['invoice'],
+                    'date' => $income['date'],
+                    'amount' => (float) ($income['free'] / 100),
+                ];
+            }
         }
 
         $before = [];
@@ -118,18 +159,79 @@ class WithdrawalPlanner
             $after[] = [$receipt['date'], $this->cents($receipt['amount'])];
         }
 
-        foreach ($expenses as $expense) {
+        foreach (array_merge($expenses, $bankDeposits) as $expense) {
             $after[] = [$expense['date'], -$this->cents($expense['amount'])];
+        }
+
+        // Excluded receipts stay in the box, they must not make the guard fail
+        $checked = $after;
+
+        foreach ($skippedReceipts as $receipt) {
+            $checked[] = [$receipt['date'], -$this->cents($receipt['amount'])];
         }
 
         return [
             'receipts' => $receipts,
             'expenses' => $expenses,
+            'deposits' => $bankDeposits,
             'skippedInvoices' => $skipped,
+            'skippedReceipts' => $skippedReceipts,
             'balanceBefore' => array_sum(array_column($before, 1)) / 100,
             'balanceAfter' => array_sum(array_column($after, 1)) / 100,
-            'problems' => $this->checkBalance($after),
+            'problems' => array_merge(
+                array_map(static fn (string $code): string => 'Unknown document to skip: '.$code, array_values($unknown)),
+                $depositProblems,
+                $this->checkBalance($checked),
+            ),
         ];
+    }
+
+    /**
+     * Take each bank deposit out of the latest incomes received before it.
+     *
+     * Already booked deposits take their share too, so a repeated run splits the incomes the same way.
+     *
+     * @param array<int, array<string, mixed>> $incomes  reduced in place
+     * @param array<int, array<string, mixed>> $deposits
+     * @param array<string, mixed>             $used     external IDs already stored
+     *
+     * @return array{0: array<int, array<string, mixed>>, 1: string[]} deposits to book and problems
+     */
+    private function allocateDeposits(array &$incomes, array $deposits, array $used, string $since, string $until): array
+    {
+        usort($incomes, static fn (array $a, array $b): int => [$a['date'], $a['order']] <=> [$b['date'], $b['order']]);
+        usort($deposits, static fn (array $a, array $b): int => [$a['date'], $a['id']] <=> [$b['date'], $b['id']]);
+
+        $toBook = [];
+        $problems = [];
+
+        foreach ($deposits as $deposit) {
+            if ($deposit['date'] < $since || $deposit['date'] > $until) {
+                continue;
+            }
+
+            $missing = $this->cents($deposit['amount']);
+
+            for ($i = \count($incomes) - 1; $i >= 0 && $missing > 0; --$i) {
+                if ($incomes[$i]['date'] <= $deposit['date']) {
+                    $take = min($missing, $incomes[$i]['free']);
+                    $incomes[$i]['free'] -= $take;
+                    $missing -= $take;
+                }
+            }
+
+            if (isset($used[self::DEPOSIT_PREFIX.$deposit['id']])) {
+                continue;
+            }
+
+            if ($missing > 0) {
+                $problems[] = sprintf('Not enough cash received before deposit #%d of %s, missing %.2f', $deposit['id'], $deposit['date'], $missing / 100);
+            }
+
+            $toBook[] = ['bankId' => $deposit['id'], 'date' => $deposit['date'], 'amount' => (float) $deposit['amount']];
+        }
+
+        return [$toBook, $problems];
     }
 
     /**

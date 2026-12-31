@@ -131,14 +131,18 @@ class Cashier extends \AbraFlexi\PokladniPohyb
             $this->assertCzkBox();
         }
 
-        $plan = $planner->plan($this->loadMovements(), $settleInvoices ? $this->loadCashInvoices() : [], $since, $until);
+        $deposits = $this->loadBankDeposits();
+        $skipInvoices = $this->codeList('ABRAFLEXI_CASH_SKIP_INVOICES');
+        $skipReceipts = $this->codeList('ABRAFLEXI_CASH_SKIP_RECEIPTS');
+        $plan = $planner->plan($this->loadMovements(), $settleInvoices ? $this->loadCashInvoices() : [], $since, $until, $deposits, $skipInvoices, $skipReceipts);
         $report = [
             'dryRun' => $this->simulate,
             'box' => $this->box,
             'scope' => [$since, $until],
-            'planned' => ['receipts' => $plan['receipts'], 'expenses' => $plan['expenses']],
-            'created' => ['receipts' => [], 'expenses' => []],
+            'planned' => ['receipts' => $plan['receipts'], 'expenses' => $plan['expenses'], 'deposits' => $plan['deposits']],
+            'created' => ['receipts' => [], 'expenses' => [], 'deposits' => []],
             'skippedInvoices' => $plan['skippedInvoices'],
+            'skippedReceipts' => $plan['skippedReceipts'],
             'balanceBefore' => $plan['balanceBefore'],
             'balanceAfter' => $plan['balanceAfter'],
             'problems' => $plan['problems'],
@@ -150,6 +154,10 @@ class Cashier extends \AbraFlexi\PokladniPohyb
 
         foreach ($plan['expenses'] as $expense) {
             $this->addStatusMessage(sprintf('expense %s %.2f for %s', $expense['date'], $expense['amount'], $expense['invoice'] ?? 'receipt #'.$expense['receiptId']), 'debug');
+        }
+
+        foreach ($plan['deposits'] as $deposit) {
+            $this->addStatusMessage(sprintf('bank deposit %s %.2f', $deposit['date'], $deposit['amount']), 'debug');
         }
 
         foreach ($plan['problems'] as $problem) {
@@ -167,7 +175,7 @@ class Cashier extends \AbraFlexi\PokladniPohyb
 
         if ($plan['receipts']) {
             // Re-read to learn the IDs of the new receipts and to verify what was stored
-            $plan = $planner->plan($this->loadMovements(), [], $since, $until);
+            $plan = $planner->plan($this->loadMovements(), [], $since, $until, $deposits, [], $skipReceipts);
             $report['problems'] = $plan['problems'];
 
             if ($plan['problems']) {
@@ -179,13 +187,26 @@ class Cashier extends \AbraFlexi\PokladniPohyb
             }
         }
 
+        // Deposits first: a repeated run relies on all of them taking their share before expenses exist
+        foreach ($plan['deposits'] as $deposit) {
+            $this->createCashExpense(
+                $deposit['amount'],
+                new \DateTimeImmutable($deposit['date']),
+                WithdrawalPlanner::DEPOSIT_PREFIX.$deposit['bankId'],
+                (string) Shared::cfg('ABRAFLEXI_CASH_DEPOSIT_TEXT', 'Vklad hotovosti na účet'),
+                (string) Shared::cfg('ABRAFLEXI_CASH_DEPOSIT_ACCOUNTING', 'PP2-VÝDEJ'),
+            );
+            $this->addStatusMessage(sprintf('#%s %s %s -%.2f', $this->getRecordID(), $this->getRecordIdent(), $deposit['date'], $deposit['amount']), 'success');
+            $report['created']['deposits'][] = $deposit + ['id' => $this->getRecordID()];
+        }
+
         foreach ($plan['expenses'] as $expense) {
             $this->createCashExpense($expense['amount'], new \DateTimeImmutable($expense['date']), WithdrawalPlanner::EXPENSE_PREFIX.$expense['receiptId']);
             $this->addStatusMessage(sprintf('#%s %s %s -%.2f', $this->getRecordID(), $this->getRecordIdent(), $expense['date'], $expense['amount']), 'success');
             $report['created']['expenses'][] = $expense + ['id' => $this->getRecordID()];
         }
 
-        $check = $planner->plan($this->loadMovements(), [], $since, $until);
+        $check = $planner->plan($this->loadMovements(), [], $since, $until, $deposits, [], $skipReceipts);
         $report['balanceAfter'] = $check['balanceBefore'];
         $report['problems'] = $check['problems'];
 
@@ -208,6 +229,7 @@ class Cashier extends \AbraFlexi\PokladniPohyb
         foreach ($rows as $row) {
             $movements[] = [
                 'id' => (int) $row['id'],
+                'code' => (string) $row['kod'],
                 'date' => $this->day($row['datVyst']),
                 'income' => (string) $row['typPohybuK'] === 'typPohybu.prijem',
                 'amount' => (float) $row['sumCelkem'],
@@ -218,6 +240,38 @@ class Cashier extends \AbraFlexi\PokladniPohyb
         }
 
         return $movements;
+    }
+
+    /**
+     * Incoming CZK bank payments whose description marks them as cash carried to the bank.
+     *
+     * @return array<int, array<string, mixed>> empty when ABRAFLEXI_CASH_DEPOSIT_PATTERN is not set
+     */
+    protected function loadBankDeposits(): array
+    {
+        $pattern = trim((string) Shared::cfg('ABRAFLEXI_CASH_DEPOSIT_PATTERN', ''));
+
+        if ($pattern === '') {
+            return [];
+        }
+
+        $bank = new \AbraFlexi\Banka(null, $this->connection);
+        $deposits = [];
+
+        $rows = $bank->getColumnsFromAbraFlexi('full', ['typPohybuK' => 'typPohybu.prijem', 'limit' => 0]);
+        $this->assertRead($bank, $rows, 'bank movements');
+
+        foreach ($rows as $row) {
+            if (
+                mb_stripos((string) ($row['popis'] ?? ''), $pattern) !== false
+                && (string) $row['mena'] === WithdrawalPlanner::CURRENCY
+                && !filter_var($row['storno'] ?? false, \FILTER_VALIDATE_BOOL)
+            ) {
+                $deposits[] = ['id' => (int) $row['id'], 'date' => $this->day($row['datVyst']), 'amount' => (float) $row['sumCelkem']];
+            }
+        }
+
+        return $deposits;
     }
 
     /**
@@ -271,6 +325,14 @@ class Cashier extends \AbraFlexi\PokladniPohyb
         $this->addStatusMessage(sprintf('Invoice %s paid in cash %s %.2f', $receipt['invoice'], $receipt['date'], $receipt['amount']), 'success');
     }
 
+    /**
+     * @return string[] comma separated document codes from configuration
+     */
+    private function codeList(string $key): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) Shared::cfg($key, '')))));
+    }
+
     private function assertCzkBox(): void
     {
         $boxes = new \AbraFlexi\RW(null, $this->connection + ['evidence' => 'pokladna']);
@@ -319,7 +381,7 @@ class Cashier extends \AbraFlexi\PokladniPohyb
      *
      * @param string $extId external ID preventing duplicates
      */
-    protected function createCashExpense(float $amount, \DateTimeImmutable $date, string $extId = ''): self
+    protected function createCashExpense(float $amount, \DateTimeImmutable $date, string $extId = '', string $text = '', string $accounting = ''): self
     {
         $this->dataReset();
         $day = \AbraFlexi\Functions::dateToFlexiDate(\DateTime::createFromImmutable($date));
@@ -327,7 +389,7 @@ class Cashier extends \AbraFlexi\PokladniPohyb
             'typPohybuK' => 'typPohybu.vydej', // Výdej
             'datVyst' => $day,
             'datUcto' => $day,
-            'popis' => $this->expenseText,
+            'popis' => $text ?: $this->expenseText,
             'sumZklCelkem' => $amount,
             'sumCelkem' => $amount,
             'duzpPuv' => $day,
@@ -359,8 +421,10 @@ class Cashier extends \AbraFlexi\PokladniPohyb
 
         $this->addArrayToBranch($subitem);
 
-        if (Shared::cfg('ABRAFLEXI_CASH_ACCOUNTING')) {
-            $this->setDataValue('typUcOp', \AbraFlexi\Functions::code((string) Shared::cfg('ABRAFLEXI_CASH_ACCOUNTING')));
+        $accounting = $accounting ?: (string) Shared::cfg('ABRAFLEXI_CASH_ACCOUNTING', '');
+
+        if ($accounting !== '') {
+            $this->setDataValue('typUcOp', \AbraFlexi\Functions::code($accounting));
         }
 
         $this->sync();

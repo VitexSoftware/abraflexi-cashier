@@ -157,6 +157,56 @@
       "required": false,
       "category": "Behavior"
     },
+    "ABRAFLEXI_CASH_SKIP_INVOICES": {
+      "type": "string",
+      "description": {
+        "en": "Invoice codes not to be settled, comma separated",
+        "cs": "Kódy faktur, které se nemají uhradit (oddělené čárkou)"
+      },
+      "defval": "",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_SKIP_RECEIPTS": {
+      "type": "string",
+      "description": {
+        "en": "Cash receipt codes to be left without expense, comma separated",
+        "cs": "Kódy pokladních příjmů, ke kterým nevznikne výdaj (oddělené čárkou)"
+      },
+      "defval": "",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_DEPOSIT_PATTERN": {
+      "type": "string",
+      "description": {
+        "en": "Text in bank movement description marking a cash deposit, empty disables",
+        "cs": "Text v popisu bankovního pohybu označující vklad hotovosti, prázdné vypíná"
+      },
+      "defval": "",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_DEPOSIT_TEXT": {
+      "type": "string",
+      "description": {
+        "en": "Description of the expense for a bank deposit",
+        "cs": "Popis výdaje za vklad na účet"
+      },
+      "defval": "Vklad hotovosti na účet",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_DEPOSIT_ACCOUNTING": {
+      "type": "string",
+      "description": {
+        "en": "Accounting preset of the expense for a bank deposit",
+        "cs": "Předpis zaúčtování výdaje za vklad na účet"
+      },
+      "defval": "PP2-VÝDEJ",
+      "required": false,
+      "category": "Behavior"
+    },
     "ABRAFLEXI_CASH_SETTLE_INVOICES": {
       "type": "bool",
       "description": {

@@ -40,6 +40,10 @@ S `ABRAFLEXI_CASH_MODE=per_income` vznikne ke každému nestornovanému hotovost
 
 `ABRAFLEXI_CASH_SETTLE_INVOICES=true` navíc ke každé neuhrazené korunové faktuře s hotovostní formou úhrady vytvoří příjem s datem vystavení faktury. Zapínejte jen tehdy, když víte, že faktury byly opravdu zaplaceny v hotovosti.
 
+Hotovost odnesená do banky není osobní spotřeba. Nastavte `ABRAFLEXI_CASH_DEPOSIT_PATTERN` (například `VKLAD HOTOVOSTI`) a ke každému příchozímu korunovému bankovnímu pohybu s tímto textem v popisu vznikne vlastní pokladní výdaj (výchozí předpis `PP2-VÝDEJ`, externí ID `ext:cashier:vklad-<id pohybu>`). Vložená částka se odečte od nejnovějších předchozích příjmů, jejichž výdaje se o ni zkrátí. V dalších bězích ponechte stejný text.
+
+Vyloučené příjmy (`ABRAFLEXI_CASH_SKIP_RECEIPTS`) zůstanou v pokladně, k vyloučeným fakturám (`ABRAFLEXI_CASH_SKIP_INVOICES`) nevznikne příjem. Neznámý kód běh zastaví.
+
 Pokud by pokladna některý den šla do minusu nebo neskončila prázdná, nic se nezapíše (návratový kód 2).
 
 Výchozí režim `weekly` vytváří jeden výdaj týdně. U již zpracovaného období režimy nestřídejte, `weekly` výdaje ke každému příjmu nepozná. `ABRAFLEXI_CASH_DRY_RUN=true` nebo `--dry-run` pouze vypíše, co by se provedlo.
