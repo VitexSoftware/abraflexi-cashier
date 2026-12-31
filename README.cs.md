@@ -33,3 +33,13 @@ Pokladník pro AbraFlexi je připraven běžet jako [MultiFlexi](https://multifl
 Podívejte se na kompletní [stránku přehedu aplikací](https://www.multiflexi.eu/apps.php).
 
 [![MultiFlexi App](https://github.com/VitexSoftware/MultiFlexi/blob/main/doc/multiflexi-app.svg)](https://www.multiflexi.eu/apps.php)
+
+## Výdaj ke každému příjmu
+
+S `ABRAFLEXI_CASH_MODE=per_income` vznikne ke každému nestornovanému hotovostnímu příjmu ve zvoleném období výdaj se stejným datem a částkou. Externí ID `ext:cashier:vydej-<id příjmu>` brání duplicitám.
+
+`ABRAFLEXI_CASH_SETTLE_INVOICES=true` navíc ke každé neuhrazené korunové faktuře s hotovostní formou úhrady vytvoří příjem s datem vystavení faktury. Zapínejte jen tehdy, když víte, že faktury byly opravdu zaplaceny v hotovosti.
+
+Pokud by pokladna některý den šla do minusu nebo neskončila prázdná, nic se nezapíše (návratový kód 2).
+
+Výchozí režim `weekly` vytváří jeden výdaj týdně. U již zpracovaného období režimy nestřídejte, `weekly` výdaje ke každému příjmu nepozná. `ABRAFLEXI_CASH_DRY_RUN=true` nebo `--dry-run` pouze vypíše, co by se provedlo.

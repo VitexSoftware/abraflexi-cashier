@@ -20,49 +20,64 @@ use AbraFlexi\Cash\Cashier;
 use Ease\Shared;
 
 // Define Application Name
-\define('APP_NAME', 'AbraFlexi Cash Vacuum');
+\defined('APP_NAME') || \define('APP_NAME', 'AbraFlexi Cash Vacuum');
 
-// Load configuration from .env file
+$options = getopt('o:e:', ['output:', 'environment:', 'dry-run', 'scope:', 'settle-invoices', 'mode:']);
+$envFile = $options['environment'] ?? $options['e'] ?? (file_exists(__DIR__.'/../.env') ? __DIR__.'/../.env' : null);
+
+// Load configuration from environment or .env file
 Shared::init(
-    [
-        'ABRAFLEXI_URL',
-        'ABRAFLEXI_LOGIN',
-        'ABRAFLEXI_PASSWORD',
-        'ABRAFLEXI_COMPANY',
-        'ABRAFLEXI_CASH_FIX_SCOPE',
-        'APP_DEBUG',
-    ],
-    file_exists(__DIR__.'/../.env') ? __DIR__.'/../.env' : null,
+    ['ABRAFLEXI_URL', 'ABRAFLEXI_LOGIN', 'ABRAFLEXI_PASSWORD', 'ABRAFLEXI_COMPANY'],
+    $envFile,
 );
 
-// Optional CLI parameters
-$options = getopt('o::e::', ['output::', 'environment::', 'dry-run', 'scope:', 'from:', 'to:']);
-$destination = \array_key_exists('o', $options) ? $options['o'] : (\array_key_exists('output', $options) ? $options['output'] : \Ease\Shared::cfg('RESULT_FILE', 'php://stdout'));
-
+$destination = $options['output'] ?? $options['o'] ?? Shared::cfg('RESULT_FILE', 'php://stdout');
 $scope = $options['scope'] ?? Shared::cfg('ABRAFLEXI_CASH_FIX_SCOPE', 'last_month');
-$dryRun = \array_key_exists('dry-run', $options);
+$mode = $options['mode'] ?? Shared::cfg('ABRAFLEXI_CASH_MODE', 'weekly');
+$dryRun = \array_key_exists('dry-run', $options) || filter_var(Shared::cfg('ABRAFLEXI_CASH_DRY_RUN', false), \FILTER_VALIDATE_BOOL);
+$settle = \array_key_exists('settle-invoices', $options) || filter_var(Shared::cfg('ABRAFLEXI_CASH_SETTLE_INVOICES', false), \FILTER_VALIDATE_BOOL);
 
-// Initialize Cashier
-$cashier = new Cashier($scope);
+$exitcode = 0;
+$report = [];
+$cashier = null;
 
-// Enable verbose logging if APP_DEBUG
-if (Shared::cfg('APP_DEBUG')) {
-    $cashier->logBanner();
+try {
+    if (!\in_array($mode, ['weekly', 'per_income'], true)) {
+        throw new \InvalidArgumentException('Unknown ABRAFLEXI_CASH_MODE '.$mode);
+    }
+
+    if ($settle && $mode !== 'per_income') {
+        throw new \InvalidArgumentException('Settling invoices requires ABRAFLEXI_CASH_MODE=per_income');
+    }
+
+    $cashier = new Cashier($scope);
+
+    if (Shared::cfg('APP_DEBUG')) {
+        $cashier->logBanner();
+    }
+
+    if ($dryRun) {
+        $cashier->enableDryRun();
+        $cashier->addStatusMessage('Running in DRY-RUN mode. No real changes will be saved.');
+    }
+
+    if ($mode === 'per_income') {
+        $report = $cashier->withdrawPerIncome($settle);
+        $exitcode = $report['problems'] ? 2 : 0;
+    } else {
+        $report = $cashier->fixAll();
+    }
+} catch (\Exception $exception) {
+    $exitcode = 1;
+    $report['error'] = $exception->getMessage();
+    fwrite(\STDERR, $exception->getMessage().\PHP_EOL);
 }
-
-// Dry-run flag
-if ($dryRun) {
-    $cashier->enableDryRun();
-    $cashier->addSatusMessage('Running in DRY-RUN mode. No real changes will be saved.');
-}
-
-// Run the fixing process
-$report = $cashier->fixAll();
-
-$cashier->addSatusMessage('Fixing completed. Result: '.json_encode($result));
 
 $report['exitcode'] = $exitcode;
-$written = file_put_contents($destination, json_encode($report, Shared::cfg('DEBUG') ? \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE : 0));
-$cashier->addStatusMessage(sprintf(_('Saving result to %s'), $destination), $written ? 'success' : 'error');
+$written = file_put_contents($destination, json_encode($report, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE).\PHP_EOL);
+
+if ($cashier !== null) {
+    $cashier->addStatusMessage(sprintf('Saving result to %s', $destination), $written ? 'success' : 'error');
+}
 
 exit($exitcode);

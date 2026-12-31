@@ -18,13 +18,32 @@
 
 You can set the following environment variables to control behavior:
 
-- `ABRAFLEXI_URL`
-- `ABRAFLEXI_LOGIN`
-- `ABRAFLEXI_PASSWORD`
-- `ABRAFLEXI_CASH_BOX`
+- `ABRAFLEXI_URL`, `ABRAFLEXI_LOGIN`, `ABRAFLEXI_PASSWORD`, `ABRAFLEXI_COMPANY`
+- `ABRAFLEXI_CASH_MODE` – `weekly` (default) or `per_income`
+- `ABRAFLEXI_CASH_FIX_SCOPE` – `last_month` (default), `last_year`, `2020-01-01>2020-12-31`, …
+- `ABRAFLEXI_CASH_BOX` – default `POKLADNA KČ`
 - `ABRAFLEXI_CASH_ROW`
-- `ABRAFLEXI_CASH_TYPE`
+- `ABRAFLEXI_CASH_TYPE` – default `STANDARD`
 - `ABRAFLEXI_CASH_ACCOUNTING`
+- `ABRAFLEXI_CASH_TEXT` – default `Osobní spotřeba`
+- `ABRAFLEXI_CASH_SETTLE_INVOICES` – see below, default `false`
+- `ABRAFLEXI_CASH_DRY_RUN` – report only, default `false`
+
+## One expense for every income
+
+With `ABRAFLEXI_CASH_MODE=per_income` every non-cancelled cash income in the scope gets an expense with the same date and amount. The external ID `ext:cashier:vydej-<income id>` prevents duplicates.
+
+`ABRAFLEXI_CASH_SETTLE_INVOICES=true` also creates a cash receipt, dated on the invoice issue date, for every unpaid CZK invoice with the cash payment form. Use it only when you know those invoices were really paid in cash.
+
+Do not switch between `weekly` and `per_income` for an already processed period: `weekly` does not recognise expenses created per income.
+
+Nothing is written (exit code 2) if the cash box would become negative on any day or would not end empty.
+
+```bash
+abraflexi-cashier-withdrawal --dry-run --mode=per_income --scope='2020-01-01>2020-12-31' --output=report.json
+```
+
+Options: `--environment=FILE`, `--scope=`, `--mode=`, `--settle-invoices`, `--dry-run`, `--output=`.
 
 ## Contributing
 

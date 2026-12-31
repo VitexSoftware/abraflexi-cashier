@@ -86,6 +86,96 @@
       "defval": "withdrawal_report_{ABRAFLEXI_COMPANY}.json",
       "required": false,
       "category": "Other"
+    },
+    "ABRAFLEXI_CASH_MODE": {
+      "type": "string",
+      "description": {
+        "en": "weekly: one expense per week; per_income: one expense for every cash income",
+        "cs": "weekly: jeden výdaj týdně; per_income: výdaj ke každému příjmu"
+      },
+      "defval": "weekly",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_FIX_SCOPE": {
+      "type": "string",
+      "description": {
+        "en": "Period to process, e.g. last_month or 2020-01-01>2020-12-31",
+        "cs": "Zpracované období, např. last_month nebo 2020-01-01>2020-12-31"
+      },
+      "defval": "last_month",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_BOX": {
+      "type": "string",
+      "description": {
+        "en": "Cash box code",
+        "cs": "Kód pokladny"
+      },
+      "defval": "POKLADNA KČ",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_ROW": {
+      "type": "string",
+      "description": {
+        "en": "Document number series of expenses",
+        "cs": "Číselná řada výdajových dokladů"
+      },
+      "defval": "POKLADNA-",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_TYPE": {
+      "type": "string",
+      "description": {
+        "en": "Cash document type",
+        "cs": "Typ pokladního dokladu"
+      },
+      "defval": "STANDARD",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_ACCOUNTING": {
+      "type": "string",
+      "description": {
+        "en": "Accounting preset of expenses",
+        "cs": "Předpis zaúčtování výdajů"
+      },
+      "defval": "NV2-OSOBNÍ SPOTŘEBA",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_TEXT": {
+      "type": "string",
+      "description": {
+        "en": "Expense description",
+        "cs": "Popis výdaje"
+      },
+      "defval": "Osobní spotřeba",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_SETTLE_INVOICES": {
+      "type": "bool",
+      "description": {
+        "en": "per_income mode only: first create cash receipts for unpaid cash invoices",
+        "cs": "Jen pro per_income: nejprve vytvořit příjmy k neuhrazeným hotovostním fakturám"
+      },
+      "defval": "false",
+      "required": false,
+      "category": "Behavior"
+    },
+    "ABRAFLEXI_CASH_DRY_RUN": {
+      "type": "bool",
+      "description": {
+        "en": "Only report what would be done",
+        "cs": "Pouze vypsat, co by se provedlo"
+      },
+      "defval": "false",
+      "required": false,
+      "category": "Behavior"
     }
   },
   "exitCodes": {
@@ -95,6 +185,22 @@
         "cs": "Úspěch"
       },
       "severity": "success",
+      "retry": false
+    },
+    "1": {
+      "description": {
+        "en": "Error while reading or writing AbraFlexi",
+        "cs": "Chyba při čtení nebo zápisu do AbraFlexi"
+      },
+      "severity": "error",
+      "retry": false
+    },
+    "2": {
+      "description": {
+        "en": "Cash box would not end empty, nothing more was written",
+        "cs": "Pokladna by neskončila prázdná, nic dalšího nebylo zapsáno"
+      },
+      "severity": "warning",
       "retry": false
     }
   }

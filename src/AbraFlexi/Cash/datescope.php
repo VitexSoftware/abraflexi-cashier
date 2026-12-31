@@ -22,6 +22,7 @@ trait datescope
 {
     protected \DateTime $since;
     protected \DateTime $until;
+    /** @var \DatePeriod<\DateTime, \DateTime, null> */
     protected \DatePeriod $dateScope;
 
     /**
@@ -74,7 +75,7 @@ trait datescope
                 break;
             case 'this_year':
                 $this->since = new \DateTime('first day of January '.date('Y'));
-                $this->until = new \DateTime('last day of December'.date('Y'));
+                $this->until = new \DateTime('last day of December '.date('Y'));
 
                 break;
             case 'January':  // 1

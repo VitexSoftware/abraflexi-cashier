@@ -28,7 +28,6 @@ override_dh_install:
 	sed -i "2a defined('APP_VERSION') || define('APP_VERSION', '$(PKG_VERSION)');" \
 		debian/abraflexi-cashier/usr/share/php/abraflexi-cashier/autoload.php
 	jq '.version = "'`dpkg-parsechangelog | sed -n 's/^Version: //p'| sed 's/~.*//'`'"'  debian/conf/composer.json |sponge debian/abraflexi-cashier/usr/lib/abraflexi-cashier/composer.json
-	sed -i -e 's/..../\/usr\/share\/locale/g'            	      debian/abraflexi-cashier/usr/share/abraflexi-cashier/*.php
-	sed -i -e 's/..../\/usr\/share\/php\/abraflexi-cashier/g' 	      debian/abraflexi-cashier/usr/share/abraflexi-cashier/*.php
-	sed -i -e 's/..\/.env//'                                  debian/abraflexi-cashier/usr/share/abraflexi-cashier/*.php
+	sed -i "s|__DIR__\.'/\.\./vendor/autoload\.php'|'/usr/share/php/abraflexi-cashier/autoload.php'|" \
+		debian/abraflexi-cashier/usr/share/abraflexi-cashier/*.php
 	jq '.version = "'`dpkg-parsechangelog | sed -n 's/^Version: //p'| sed 's/~.*//'`'"'  multiflexi/abraflexi-cashier-withdrawal.multiflexi.app.json |sponge  debian/multiflexi-abraflexi-cashier/usr/lib/abraflexi-cashier/multiflexi/abraflexi-cashier-withdrawal.multiflexi.app.json
